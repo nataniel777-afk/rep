@@ -107,7 +107,7 @@ HTML
       statusEl.textContent = "Odczytuję pytanie z kamery...";
 
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
         const prompt =
           "Przeczytaj pytanie quizowe ze zdjęcia. Jeśli na obrazie nie ma wyraźnego pytania, napisz dokładnie: BRAK_PYTANIA. " +
           "Jeśli jest pytanie, podaj najpierw samą poprawną odpowiedź (lub literę/opcję i treść), a poniżej w 1 krótkim zdaniu dlaczego.";
