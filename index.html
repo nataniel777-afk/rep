@@ -1,0 +1,172 @@
+HTML
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Czytnik pytań z kamery</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 12px; background: #0f1115; color: #f3f4f6; }
+    .box { max-width: 600px; margin: 0 auto; }
+    video { width: 100%; max-height: 42vh; object-fit: cover; background: #000; border-radius: 12px; }
+    canvas { display: none; }
+    .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    button {
+      flex: 1; padding: 12px 14px; font-size: 15px; font-weight: 600;
+      border: 0; border-radius: 10px; cursor: pointer; background: #2563eb; color: #fff;
+    }
+    button.secondary { background: #272b35; color: #e5e7eb; }
+    button.active { background: #16a34a; }
+    input {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid #374151; background: #181b22; color: #fff; font-size: 14px;
+    }
+    .key-bar { margin-bottom: 10px; }
+    #status { margin-top: 8px; font-size: 13px; color: #9ca3af; }
+    #wynik {
+      margin-top: 10px; padding: 14px; border-radius: 12px;
+      background: #181b22; border: 1px solid #2a2f3a;
+      font-size: 17px; line-height: 1.5; white-space: pre-wrap; min-height: 110px;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="key-bar">
+      <input id="apiKey" type="password" placeholder="Wklej klucz Gemini API (zapisze się na telefonie)" />
+    </div>
+
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+
+    <div class="row">
+      <button id="scanBtn" onclick="analizujKlatke()">Czytaj teraz</button>
+      <button id="autoBtn" class="secondary" onclick="przelaczAuto()">Auto: WYŁ</button>
+    </div>
+
+    <div id="status">Gotowe. Nakieruj kamerę na pytanie.</div>
+    <div id="wynik">Tutaj pojawi się odpowiedź...</div>
+  </div>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const apiKeyInput = document.getElementById("apiKey");
+    const statusEl = document.getElementById("status");
+    const wynikEl = document.getElementById("wynik");
+    const autoBtn = document.getElementById("autoBtn");
+
+    apiKeyInput.value = localStorage.getItem("gemini_api_key") || "";
+    apiKeyInput.addEventListener("change", () => {
+      localStorage.setItem("gemini_api_key", apiKeyInput.value.trim());
+    });
+
+    let autoTimer = null;
+    let zajety = false;
+    let ostatniTekst = "";
+
+    async function startKamery() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        video.srcObject = stream;
+      } catch (e) {
+        statusEl.textContent = "Błąd kamery (wymagane HTTPS i zgoda na aparat): " + e.message;
+      }
+    }
+
+    function pobierzKlatkeBase64() {
+      if (!video.videoWidth || !video.videoHeight) return null;
+      const maxWidth = 1024;
+      const skala = Math.min(1, maxWidth / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * skala);
+      canvas.height = Math.round(video.videoHeight * skala);
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.72).split(",")[1];
+    }
+
+    async function analizujKlatke(trybAuto = false) {
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) {
+        statusEl.textContent = "Najpierw wpisz klucz API u góry.";
+        return;
+      }
+      if (zajety) return;
+
+      const base64 = pobierzKlatkeBase64();
+      if (!base64) {
+        statusEl.textContent = "Kamera jeszcze nie gotowa.";
+        return;
+      }
+
+      zajety = true;
+      statusEl.textContent = "Odczytuję pytanie z kamery...";
+
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const prompt =
+          "Przeczytaj pytanie quizowe ze zdjęcia. Jeśli na obrazie nie ma wyraźnego pytania, napisz dokładnie: BRAK_PYTANIA. " +
+          "Jeśli jest pytanie, podaj najpierw samą poprawną odpowiedź (lub literę/opcję i treść), a poniżej w 1 krótkim zdaniu dlaczego.";
+
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: "image/jpeg", data: base64 } }
+              ]
+            }]
+          })
+        });
+
+        const data = await resp.json();
+        const tekst = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+
+        if (!tekst) {
+          statusEl.textContent = "Błąd odpowiedzi API";
+          wynikEl.textContent = JSON.stringify(data, null, 2);
+          return;
+        }
+
+        if (tekst.includes("BRAK_PYTANIA")) {
+          statusEl.textContent = trybAuto ? "Auto-skan: brak nowego pytania na kadrze." : "Nie wykryto pytania na zdjęciu.";
+          return;
+        }
+
+        if (tekst !== ostatniTekst) {
+          ostatniTekst = tekst;
+          wynikEl.textContent = tekst;
+        }
+        statusEl.textContent = "Zaktualizowano odpowiedź.";
+      } catch (err) {
+        statusEl.textContent = "Błąd połączenia: " + err.message;
+      } finally {
+        zajety = false;
+      }
+    }
+
+    function przelaczAuto() {
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+        autoBtn.textContent = "Auto: WYŁ";
+        autoBtn.classList.remove("active");
+        statusEl.textContent = "Tryb automatyczny wyłączony.";
+      } else {
+        analizujKlatke(true);
+        autoTimer = setInterval(() => analizujKlatke(true), 4500);
+        autoBtn.textContent = "Auto: WŁ (co 4,5s)";
+        autoBtn.classList.add("active");
+      }
+    }
+
+    startKamery();
+  </script>
+</body>
+</html>
