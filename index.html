@@ -80,13 +80,13 @@ HTML
 
     function pobierzKlatkeBase64() {
       if (!video.videoWidth || !video.videoHeight) return null;
-      const maxWidth = 1024;
+      const maxWidth = 640;
       const skala = Math.min(1, maxWidth / video.videoWidth);
       canvas.width = Math.round(video.videoWidth * skala);
       canvas.height = Math.round(video.videoHeight * skala);
       const ctx = canvas.getContext("2d");
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.72).split(",")[1];
+      return canvas.toDataURL("image/jpeg", 0.55).split(",")[1];
     }
 
     async function analizujKlatke(trybAuto = false) {
@@ -109,8 +109,8 @@ HTML
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
         const prompt =
-          "Przeczytaj pytanie quizowe ze zdjęcia. Jeśli na obrazie nie ma wyraźnego pytania, napisz dokładnie: BRAK_PYTANIA. " +
-          "Jeśli jest pytanie, podaj najpierw samą poprawną odpowiedź (lub literę/opcję i treść), a poniżej w 1 krótkim zdaniu dlaczego.";
+          "Odczytaj pytanie ze zdjęcia. Brak pytania = napisz tylko: BRAK_PYTANIA. " +
+          "Jest pytanie = podaj TYLKO poprawną odpowiedź (literę i krótką treść) bez zbędnych wstępów.";
 
         const resp = await fetch(url, {
           method: "POST",
@@ -121,7 +121,11 @@ HTML
                 { text: prompt },
                 { inline_data: { mime_type: "image/jpeg", data: base64 } }
               ]
-            }]
+            }],
+            generationConfig: {
+              thinkingConfig: { thinkingBudget: 0 },
+              maxOutputTokens: 120
+            }
           })
         });
 
@@ -160,8 +164,8 @@ HTML
         statusEl.textContent = "Tryb automatyczny wyłączony.";
       } else {
         analizujKlatke(true);
-        autoTimer = setInterval(() => analizujKlatke(true), 4500);
-        autoBtn.textContent = "Auto: WŁ (co 4,5s)";
+        autoTimer = setInterval(() => analizujKlatke(true), 2000);
+        autoBtn.textContent = "Auto: WŁ (co 2s)";
         autoBtn.classList.add("active");
       }
     }
