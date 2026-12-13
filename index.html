@@ -105,6 +105,7 @@ HTML
 
       zajety = true;
       statusEl.textContent = "Odczytuję pytanie z kamery...";
+      const start = performance.now();
 
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -121,25 +122,24 @@ HTML
                 { text: prompt },
                 { inline_data: { mime_type: "image/jpeg", data: base64 } }
               ]
-            }],
-            generationConfig: {
-              thinkingConfig: { thinkingBudget: 0 },
-              maxOutputTokens: 120
-            }
+            }]
           })
         });
 
         const data = await resp.json();
+        const czasSek = ((performance.now() - start) / 1000).toFixed(1);
         const tekst = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
 
         if (!tekst) {
-          statusEl.textContent = "Błąd odpowiedzi API";
+          statusEl.textContent = `Błąd odpowiedzi API (${czasSek}s)`;
           wynikEl.textContent = JSON.stringify(data, null, 2);
           return;
         }
 
         if (tekst.includes("BRAK_PYTANIA")) {
-          statusEl.textContent = trybAuto ? "Auto-skan: brak nowego pytania na kadrze." : "Nie wykryto pytania na zdjęciu.";
+          statusEl.textContent = trybAuto
+            ? `Auto-skan: brak nowego pytania (${czasSek}s).`
+            : `Nie wykryto pytania na zdjęciu (${czasSek}s).`;
           return;
         }
 
@@ -147,9 +147,10 @@ HTML
           ostatniTekst = tekst;
           wynikEl.textContent = tekst;
         }
-        statusEl.textContent = "Zaktualizowano odpowiedź.";
+        statusEl.textContent = `Gotowe w ${czasSek}s.`;
       } catch (err) {
-        statusEl.textContent = "Błąd połączenia: " + err.message;
+        const czasSek = ((performance.now() - start) / 1000).toFixed(1);
+        statusEl.textContent = `Błąd połączenia po ${czasSek}s: ${err.message}`;
       } finally {
         zajety = false;
       }
@@ -164,8 +165,8 @@ HTML
         statusEl.textContent = "Tryb automatyczny wyłączony.";
       } else {
         analizujKlatke(true);
-        autoTimer = setInterval(() => analizujKlatke(true), 2000);
-        autoBtn.textContent = "Auto: WŁ (co 2s)";
+        autoTimer = setInterval(() => analizujKlatke(true), 2500);
+        autoBtn.textContent = "Auto: WŁ (co 2,5s)";
         autoBtn.classList.add("active");
       }
     }
